@@ -84,7 +84,8 @@ let want=false,tries=0,retry,ka,fija=null;
 try{fija=JSON.parse(localStorage.getItem('fija')||'null')}catch(e){}
 async function initFija(){
   try{
-    const raw=await api('/json/stations/search?'+new URLSearchParams({name:'cope',countrycode:'ES',hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'60'}));
+    const q=n=>api('/json/stations/search?'+new URLSearchParams({name:n,countrycode:'ES',hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'60'})).catch(()=>[]);
+    const raw=[].concat(...await Promise.all([q('cadena cope'),q('cope españa'),q('cope')])).filter((s,i,l)=>l.findIndex(x=>x.stationuuid===s.stationuuid)===i);
     const sc=s=>{const n=(s.name||'').toLowerCase().replace(/\b(cadena|radio|fm|nacional|españa|en directo|online)\b/g,'').replace(/[^a-z0-9áéíóúñ ]/g,' ').trim();return(n==='cope'?0:10+n.split(/\s+/).length)+(s.state?5:0)};
     const c=raw.filter(s=>/\bcope\b/i.test(s.name)&&(s.url_resolved||s.url));
     c.sort((x,y)=>sc(x)-sc(y));
