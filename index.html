@@ -84,8 +84,11 @@ let want=false,tries=0,retry,ka,fija=null;
 try{fija=JSON.parse(localStorage.getItem('fija')||'null')}catch(e){}
 async function initFija(){
   try{
-    const r=(await api('/json/stations/search?'+new URLSearchParams({name:'cope',countrycode:'ES',hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'30'}))).map(norm).filter(s=>s.url);
-    const f=r.find(s=>/^(cadena\s+)?cope(\s+(fm|radio|nacional|españa))?$/i.test(s.name))||r[0];
+    const raw=await api('/json/stations/search?'+new URLSearchParams({name:'cope',countrycode:'ES',hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'60'}));
+    const sc=s=>{const n=(s.name||'').toLowerCase().replace(/\b(cadena|radio|fm|nacional|españa|en directo|online)\b/g,'').replace(/[^a-z0-9áéíóúñ ]/g,' ').trim();return(n==='cope'?0:10+n.split(/\s+/).length)+(s.state?5:0)};
+    const c=raw.filter(s=>/\bcope\b/i.test(s.name)&&(s.url_resolved||s.url));
+    c.sort((x,y)=>sc(x)-sc(y));
+    const f=c.length?norm(c[0]):null;
     if(f){fija=f;try{localStorage.setItem('fija',JSON.stringify(f))}catch(e){}}
   }catch(e){}
   if(fija){$('#fnm').textContent=fija.name;if(fija.img)$('#fimg').src=fija.img}
