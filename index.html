@@ -85,8 +85,9 @@ async function load(){
   catch(e){$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
 }
 let want=false,tries=0,retry,ka;
-const FIJAS=[{id:'cope-juego',name:'COPE Tiempo de Juego',lbl:'COPE · Directo 2',info:'Partidos y Tiempo de Juego',url:'https://flucast11-o-cloud.flumotion.com/cope/net2.mp3',alt:['https://flucast03-o-cloud.flumotion.com/cope/net2.mp3','https://net2-cope-rrcast.flumotion.com/cope/net2-low.mp3','https://flucast-bl05.flumotion.com/cope/net1.mp3']}];
-function initFija(){FIJAS.forEach(f=>{const d=document.createElement('div');d.className='card fija';d.innerHTML='<div class="t"><span class="lbl"></span><b></b><small></small></div><button class="pb"></button>';d.querySelector('.lbl').textContent=f.lbl;d.querySelector('b').textContent=f.name;d.querySelector('small').textContent=f.info;d.querySelector('button').dataset.id=f.id;d.onclick=()=>{if(cur&&cur.id===f.id&&!a.paused)stop();else play(f)};$('#fijas').append(d)});btns()}
+const FIJAS=[{id:'cope-coruna',name:'COPE A Coruña',lbl:'COPE · Directo',info:'COPE Coruña 96.9 FM',q:'cope coru',alt:['https://flucast-bl05.flumotion.com/cope/net1.mp3']}];
+async function resolveF(f){if(f.url)return;const r=await api('/json/stations/search?'+new URLSearchParams({name:f.q,countrycode:'ES',hidebroken:'true',order:'votes',reverse:'true',limit:'20'}));const m=r.find(x=>/cor(u|o)ñ?a/i.test(x.name)&&(x.url_resolved||x.url));if(!m)throw 0;f.url=m.url_resolved||m.url}
+function initFija(){FIJAS.forEach(f=>{const d=document.createElement('div');d.className='card fija';d.innerHTML='<div class="t"><span class="lbl"></span><b></b><small></small></div><button class="pb"></button>';d.querySelector('.lbl').textContent=f.lbl;d.querySelector('b').textContent=f.name;d.querySelector('small').textContent=f.info;d.querySelector('button').dataset.id=f.id;d.onclick=async()=>{if(cur&&cur.id===f.id&&!a.paused){stop();return}try{$('#sub').textContent='Buscando señal…';await resolveF(f)}catch(e){f.url=f.alt[0];f.alt=[]}play(f)};$('#fijas').append(d)});btns()}
 let base;const hs=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return h};
 async function chk(){try{const h=hs(await(await fetch('index.html',{cache:'no-store'})).text());if(base===undefined)base=h;else if(h!==base)$('#upd').hidden=false}catch(e){}}
 $('#updb').onclick=()=>location.reload();
