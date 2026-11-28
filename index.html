@@ -85,7 +85,7 @@ async function load(){
   catch(e){$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
 }
 let want=false,tries=0,retry,ka;
-const FIJAS=[{id:'cope-nacional',name:'COPE',lbl:'Cadena COPE',info:'Nacional · en directo',url:'https://flucast-bl05.flumotion.com/cope/net1.mp3'},{id:'cope-juego',name:'COPE Tiempo de Juego',lbl:'COPE · Directo 2',info:'Partidos y Tiempo de Juego',url:'https://flucast11-o-cloud.flumotion.com/cope/net2.mp3'}];
+const FIJAS=[{id:'cope-juego',name:'COPE Tiempo de Juego',lbl:'COPE · Directo 2',info:'Partidos y Tiempo de Juego',url:'https://flucast11-o-cloud.flumotion.com/cope/net2.mp3'}];
 function initFija(){FIJAS.forEach(f=>{const d=document.createElement('div');d.className='card fija';d.innerHTML='<div class="t"><span class="lbl"></span><b></b><small></small></div><button class="pb"></button>';d.querySelector('.lbl').textContent=f.lbl;d.querySelector('b').textContent=f.name;d.querySelector('small').textContent=f.info;d.querySelector('button').dataset.id=f.id;d.onclick=()=>{if(cur&&cur.id===f.id&&!a.paused)stop();else play(f)};$('#fijas').append(d)});btns()}
 let base;const hs=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return h};
 async function chk(){try{const h=hs(await(await fetch('index.html',{cache:'no-store'})).text());if(base===undefined)base=h;else if(h!==base)$('#upd').hidden=false}catch(e){}}
