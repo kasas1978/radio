@@ -85,7 +85,7 @@ async function load(){
   catch(e){$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
 }
 let want=false,tries=0,retry,ka;
-const FIJAS=[{id:'cope-juego',name:'COPE Tiempo de Juego',lbl:'COPE · Directo 2',info:'Partidos y Tiempo de Juego',url:'https://flucast11-o-cloud.flumotion.com/cope/net2.mp3'}];
+const FIJAS=[{id:'cope-juego',name:'COPE Tiempo de Juego',lbl:'COPE · Directo 2',info:'Partidos y Tiempo de Juego',url:'https://flucast11-o-cloud.flumotion.com/cope/net2.mp3',alt:['https://flucast03-o-cloud.flumotion.com/cope/net2.mp3','https://net2-cope-rrcast.flumotion.com/cope/net2-low.mp3','https://flucast-bl05.flumotion.com/cope/net1.mp3']}];
 function initFija(){FIJAS.forEach(f=>{const d=document.createElement('div');d.className='card fija';d.innerHTML='<div class="t"><span class="lbl"></span><b></b><small></small></div><button class="pb"></button>';d.querySelector('.lbl').textContent=f.lbl;d.querySelector('b').textContent=f.name;d.querySelector('small').textContent=f.info;d.querySelector('button').dataset.id=f.id;d.onclick=()=>{if(cur&&cur.id===f.id&&!a.paused)stop();else play(f)};$('#fijas').append(d)});btns()}
 let base;const hs=t=>{let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;return h};
 async function chk(){try{const h=hs(await(await fetch('index.html',{cache:'no-store'})).text());if(base===undefined)base=h;else if(h!==base)$('#upd').hidden=false}catch(e){}}
@@ -101,8 +101,9 @@ function keepAlive(){
   if(ka.paused)ka.play().catch(()=>{});
 }
 function btns(){const p=!a.paused;$('#play').textContent=p?'⏸':'▶';document.querySelectorAll('.fija button').forEach(b=>{b.textContent=p&&cur&&cur.id===b.dataset.id?'⏸':'▶'})}
+function alt(){const l=cur&&cur.alt;if(!l||cur.ai>=l.length)return false;const i=cur.ai++;a.src=l[i];$('#sub').textContent=i===l.length-1?'Sin señal propia: suena COPE nacional':'Probando otra señal…';a.play().catch(()=>{});return true}
 function play(s){
-  cur=s;a.src=s.url;$('#nm').textContent=s.name;$('#sub').textContent='Conectando…';
+  cur=s;s.ai=0;a.src=s.url;$('#nm').textContent=s.name;$('#sub').textContent='Conectando…';
   $('#play').disabled=false;want=true;tries=0;keepAlive();
   a.play().catch(()=>{$('#sub').textContent='No se pudo reproducir'});
   api('/json/url/'+s.id).catch(()=>{});
@@ -125,7 +126,7 @@ a.onplaying=()=>{ps('playing');tries=0;btns();$('#sub').textContent='En directo'
 a.onpause=()=>{ps('paused');btns()};
 a.onwaiting=()=>{$('#sub').textContent='Cargando…'};
 const reco=()=>{if(want&&tries++<5){$('#sub').textContent='Reconectando…';clearTimeout(retry);retry=setTimeout(resume,3000)}else{$('#sub').textContent='Emisora no disponible'}btns()};
-a.onerror=reco;a.onstalled=reco;a.onended=reco;
+a.onerror=()=>{if(!alt())reco()};a.onstalled=reco;a.onended=reco;
 $('#play').onclick=()=>{if(!cur)return;if(a.paused)resume();else stop()};
 $('#q').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{tab=1;setTab();load()},400)};
 $('#c').onchange=()=>{tab=1;setTab();load()};
