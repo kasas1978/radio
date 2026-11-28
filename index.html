@@ -60,6 +60,9 @@ async function api(path){
   }
   throw new Error('sin conexión');
 }
+// COPE Tiempo de Juego (Directo 2): sale en la lista como cualquier otra emisora. Varias señales: si falla una prueba la siguiente y, al final, COPE nacional.
+const TJ={id:'cope-juego',name:'COPE Tiempo de Juego',info:'COPE · Directo 2 · Partidos y Tiempo de Juego',urls:['https://flucast11-o-cloud.flumotion.com/cope/net2.mp3','https://flucast03-o-cloud.flumotion.com/cope/net2.mp3','https://net2-cope-rrcast.flumotion.com/cope/net2-low.mp3','https://flucast-bl05.flumotion.com/cope/net1.mp3']};
+const conTJ=(q,l)=>!q||/cope|tiempo|juego/i.test(q)?[TJ,...l]:l;
 function norm(s){return{id:s.stationuuid,name:(s.name||'').trim(),url:s.url_resolved||s.url,img:s.favicon,info:[s.country,s.tags&&s.tags.split(',').slice(0,2).join(', ')].filter(Boolean).join(' · ')}}
 function render(items){
   shown=items;const l=$('#list');l.innerHTML='';
@@ -71,7 +74,7 @@ function render(items){
     const m=document.createElement('small');m.textContent=s.info;
     t.append(b,m);
     const f=document.createElement('button');f.textContent=isFav(s.id)?'★':'☆';
-    f.onclick=e=>{e.stopPropagation();if(isFav(s.id))favs=favs.filter(x=>x.id!==s.id);else favs.push({id:s.id,name:s.name,url:s.url,img:s.img,info:s.info});saveFavs();f.textContent=isFav(s.id)?'★':'☆';if(tab===2)load()};
+    f.onclick=e=>{e.stopPropagation();if(isFav(s.id))favs=favs.filter(x=>x.id!==s.id);else favs.push({id:s.id,name:s.name,url:s.url,urls:s.urls,img:s.img,info:s.info});saveFavs();f.textContent=isFav(s.id)?'★':'☆';if(tab===2)load()};
     d.append(im,t,f);d.onclick=()=>play(s);l.append(d);
   });
   $('#msg').textContent=items.length?'':(tab===2?'Aún no tienes favoritas':'Sin resultados');
@@ -83,10 +86,10 @@ async function load(){
   const p=new URLSearchParams({hidebroken:'true',is_https:'true',hls:'false',order:'clickcount',reverse:'true',limit:'50'});
   const q=$('#q').value.trim(),c=$('#c').value;
   if(q)p.set('name',q);if(c)p.set('countrycode',c);
-  try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(r.map(norm).filter(s=>s.url))}
-  catch(e){if(my!==seq)return;$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
+  try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(conTJ(q,r.map(norm).filter(s=>s.url)))}
+  catch(e){if(my!==seq)return;render(conTJ(q,[]));$('#msg').textContent='No se pudo cargar el resto. Revisa la conexión.'}
 }
-const VERSION='1.4';$('#ver').textContent=VERSION;
+const VERSION='1.5';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
@@ -125,7 +128,7 @@ function watch(){
 }
 function go(){
   if(!cur)return;
-  a.src=cur.url;watch();
+  a.src=cur.urls?cur.urls[cur.ui||0]:cur.url;watch();
   a.play().catch(e=>{
     if(e&&e.name==='AbortError')return;                 // cambio de emisora a mitad de carga: no es un fallo
     if(e&&e.name==='NotAllowedError')fail('Pulsa ▶ para reproducir');
@@ -135,28 +138,30 @@ function fail(msg){clearTimers();failed=true;$('#sub').textContent=msg;ps('pause
 function reco(){
   if(!want||failed)return;
   clearTimers();
-  if(tries>=MAXT){fail('Emisora no disponible · pulsa ▶ para reintentar');return}
-  tries++;$('#sub').textContent='Reconectando… ('+tries+'/'+MAXT+')';
+  const max=cur.urls?cur.urls.length*2:MAXT;
+  if(tries>=max){fail('Emisora no disponible · pulsa ▶ para reintentar');return}
+  tries++;$('#sub').textContent='Reconectando… ('+tries+'/'+max+')';
   const s=cur;
   retry=setTimeout(async()=>{
     if(!want||failed||cur!==s)return;
-    if(tries>=2)await fresh(s);                         // desde el 2.º intento, pide el enlace nuevo a la API
+    if(s.urls){s.ui=((s.ui||0)+1)%s.urls.length;$('#sub').textContent=s.ui===s.urls.length-1?'Sin señal propia: suena COPE nacional':'Probando otra señal…'}   // rota por las señales alternativas
+    else if(tries>=2)await fresh(s);                    // desde el 2.º intento, pide el enlace nuevo a la API
     if(!want||failed||cur!==s)return;
     go();
   },tries===1?1000:3000);
 }
 function play(s){
-  cur=s;want=true;failed=false;tries=0;clearTimers();
+  cur=s;s.ui=0;want=true;failed=false;tries=0;clearTimers();
   $('#nm').textContent=s.name;$('#sub').textContent='Conectando…';$('#play').disabled=false;
   keepAlive();btns();go();
-  api('/json/url/'+encodeURIComponent(s.id)).catch(()=>{});   // cuenta el clic en radio-browser
+  if(!s.urls)api('/json/url/'+encodeURIComponent(s.id)).catch(()=>{});   // cuenta el clic en radio-browser
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:s.info||'Radio',artwork:s.img?[{src:s.img}]:[]});
   }
 }
 function resume(){
   if(!cur)return;
-  want=true;failed=false;tries=0;clearTimers();
+  cur.ui=0;want=true;failed=false;tries=0;clearTimers();
   $('#sub').textContent='Conectando…';keepAlive();ps('playing');btns();go();
 }
 function stop(){
@@ -177,7 +182,7 @@ function setupMedia(){
   h('previoustrack',()=>step(-1));h('nexttrack',()=>step(1));
 }
 setupMedia();
-a.onplaying=()=>{clearTimers();failed=false;tries=0;ps('playing');btns();$('#sub').textContent='En directo'};
+a.onplaying=()=>{clearTimers();failed=false;tries=0;ps('playing');btns();$('#sub').textContent=cur&&cur.urls&&cur.ui===cur.urls.length-1?'COPE nacional (sin señal propia)':'En directo'};
 a.onpause=()=>{if(!want)ps('paused')};
 a.onwaiting=()=>{if(want&&!failed)$('#sub').textContent='Cargando…';watch()};
 a.onstalled=watch;
