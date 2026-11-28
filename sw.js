@@ -1,8 +1,11 @@
-const C='radio-v4',F=['./','index.html','manifest.json','icon.svg'];
+const C='radio-v5',F=['./','index.html','manifest.json','icon.svg'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x))))));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
-  if(u.origin!==location.origin)return;
-  e.respondWith(fetch(e.request,{cache:'no-cache'}).catch(()=>caches.match(e.request)));
+  if(u.origin!==location.origin||e.request.method!=='GET')return;   // el audio y la API (otros orígenes) no pasan por aquí
+  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{
+    if(r.ok){const c=r.clone();caches.open(C).then(x=>x.put(e.request,c))}   // mantiene la copia sin conexión al día
+    return r;
+  }).catch(()=>caches.match(e.request)));
 });

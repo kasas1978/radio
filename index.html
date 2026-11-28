@@ -15,9 +15,6 @@ main{max-width:520px;margin:0 auto;padding:16px 12px 0}
 .card{background:var(--card);border-left:5px solid var(--orange);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .lbl{display:block;color:var(--purple);font-weight:800;text-transform:uppercase;letter-spacing:.04em;font-size:.8rem;margin:0 0 4px}
 .t{flex:1;min-width:0}.t b,.t small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.t small{color:var(--muted)}
-.fija{display:flex;align-items:center;gap:14px;padding:16px 14px;margin-bottom:12px}
-.fija b{font-size:1.25rem;font-weight:900}
-#fijas{margin-bottom:4px}
 #upd{position:fixed;top:0;left:0;right:0;z-index:5;background:var(--orange);color:#fff;font-weight:800;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 #upd[hidden]{display:none}
 #upd button{background:#fff;color:#7e22ce;border:0;border-radius:8px;padding:8px 14px;font-weight:900;font-family:inherit}
@@ -37,7 +34,6 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--orange)}
 </style></head><body>
 <header><h1>RADIO</h1><p>EMISORAS EN DIRECTO · v<span id="ver"></span></p></header>
 <main>
-<div id="fijas"></div>
 <div id="upd" hidden><span id="updt">Hay una versión nueva</span><button id="updb">Actualizar</button></div>
 <div class="ctl">
 <input id="q" type="search" placeholder="Buscar emisora…">
@@ -50,13 +46,18 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--orange)}
 <audio id="a" preload="none"></audio>
 <script>
 const $=s=>document.querySelector(s),a=$('#a');
-const SERVERS=['https://de1.api.radio-browser.info','https://at1.api.radio-browser.info','https://nl1.api.radio-browser.info'];
-let favs=[],shown=[],cur=null,tab=1,timer;
+const SERVERS=['https://de1.api.radio-browser.info','https://de2.api.radio-browser.info','https://fi1.api.radio-browser.info','https://at1.api.radio-browser.info','https://nl1.api.radio-browser.info'];
+let favs=[],shown=[],cur=null,tab=1,timer,seq=0;
 try{favs=JSON.parse(localStorage.getItem('favs')||'[]')}catch(e){}
 const saveFavs=()=>{try{localStorage.setItem('favs',JSON.stringify(favs))}catch(e){}};
 const isFav=id=>favs.some(f=>f.id===id);
+// Pide a un servidor al azar; si tarda más de 8 s o falla, prueba el siguiente
 async function api(path){
-  for(const s of SERVERS){try{const r=await fetch(s+path);if(r.ok)return await r.json()}catch(e){}}
+  const order=SERVERS.slice().sort(()=>Math.random()-.5);
+  for(const s of order){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+    try{const r=await fetch(s+path,{signal:c.signal});if(r.ok)return await r.json()}catch(e){}finally{clearTimeout(t)}
+  }
   throw new Error('sin conexión');
 }
 function norm(s){return{id:s.stationuuid,name:(s.name||'').trim(),url:s.url_resolved||s.url,img:s.favicon,info:[s.country,s.tags&&s.tags.split(',').slice(0,2).join(', ')].filter(Boolean).join(' · ')}}
@@ -70,70 +71,126 @@ function render(items){
     const m=document.createElement('small');m.textContent=s.info;
     t.append(b,m);
     const f=document.createElement('button');f.textContent=isFav(s.id)?'★':'☆';
-    f.onclick=e=>{e.stopPropagation();if(isFav(s.id))favs=favs.filter(x=>x.id!==s.id);else favs.push(s);saveFavs();f.textContent=isFav(s.id)?'★':'☆';if(tab===2)load()};
+    f.onclick=e=>{e.stopPropagation();if(isFav(s.id))favs=favs.filter(x=>x.id!==s.id);else favs.push({id:s.id,name:s.name,url:s.url,img:s.img,info:s.info});saveFavs();f.textContent=isFav(s.id)?'★':'☆';if(tab===2)load()};
     d.append(im,t,f);d.onclick=()=>play(s);l.append(d);
   });
   $('#msg').textContent=items.length?'':(tab===2?'Aún no tienes favoritas':'Sin resultados');
 }
 async function load(){
+  const my=++seq;
   if(tab===2){render(favs);return}
   $('#msg').textContent='Cargando…';
-  const p=new URLSearchParams({hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'50'});
+  const p=new URLSearchParams({hidebroken:'true',is_https:'true',hls:'false',order:'clickcount',reverse:'true',limit:'50'});
   const q=$('#q').value.trim(),c=$('#c').value;
   if(q)p.set('name',q);if(c)p.set('countrycode',c);
-  try{const r=await api('/json/stations/search?'+p);render(r.map(norm).filter(s=>s.url))}
-  catch(e){$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
+  try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(r.map(norm).filter(s=>s.url))}
+  catch(e){if(my!==seq)return;$('#list').innerHTML='';$('#msg').textContent='No se pudo cargar. Revisa la conexión.'}
 }
-let want=false,tries=0,retry,ka;
-const FIJAS=[{id:'cope-coruna',name:'COPE A Coruña',lbl:'COPE · Directo',info:'COPE Coruña 96.9 FM',q:'cope coru',alt:['https://flucast-bl05.flumotion.com/cope/net1.mp3']}];
-async function resolveF(f){if(f.url)return;const r=await api('/json/stations/search?'+new URLSearchParams({name:f.q,countrycode:'ES',hidebroken:'true',order:'votes',reverse:'true',limit:'20'}));const m=r.find(x=>/cor(u|o)ñ?a/i.test(x.name)&&(x.url_resolved||x.url));if(!m)throw 0;f.url=m.url_resolved||m.url}
-function initFija(){FIJAS.forEach(f=>{const d=document.createElement('div');d.className='card fija';d.innerHTML='<div class="t"><span class="lbl"></span><b></b><small></small></div><button class="pb"></button>';d.querySelector('.lbl').textContent=f.lbl;d.querySelector('b').textContent=f.name;d.querySelector('small').textContent=f.info;d.querySelector('button').dataset.id=f.id;d.onclick=async()=>{if(cur&&cur.id===f.id&&!a.paused){stop();return}try{$('#sub').textContent='Buscando señal…';await resolveF(f)}catch(e){f.url=f.alt[0];f.alt=[]}play(f)};$('#fijas').append(d)});btns()}
-const VERSION='1.3';$('#ver').textContent=VERSION;
+const VERSION='1.4';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow','online'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
-// Audio mudo en bucle: mantiene viva la sesión multimedia de Android para que los auriculares sigan controlando la app tras una pausa larga
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
+
+// ---- Audio de fondo mudo en bucle: mantiene viva la sesión multimedia de Android para que los auriculares sigan controlando la app.
+// Se apaga solo 10 min después de parar la radio, para no gastar batería ni retener el foco de audio de otras apps.
+let ka,keepOn=false,kaT;
 function keepAlive(){
+  keepOn=true;clearTimeout(kaT);
   if(!ka){
     const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
     w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
-    ka=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));ka.loop=true;ka.onpause=()=>{if(cur)setTimeout(()=>{if(ka.paused)ka.play().catch(()=>{})},500)};
+    ka=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));ka.loop=true;ka.onpause=()=>{if(keepOn)setTimeout(()=>{if(keepOn&&ka.paused)ka.play().catch(()=>{})},500)};
   }
   if(ka.paused)ka.play().catch(()=>{});
 }
-function btns(){const p=!a.paused;$('#play').textContent=p?'⏸':'▶';document.querySelectorAll('.fija button').forEach(b=>{b.textContent=p&&cur&&cur.id===b.dataset.id?'⏸':'▶'})}
-function alt(){const l=cur&&cur.alt;if(!l||cur.ai>=l.length)return false;const i=cur.ai++;a.src=l[i];$('#sub').textContent=i===l.length-1?'Sin señal propia: suena COPE nacional':'Probando otra señal…';a.play().catch(()=>{});return true}
+function releaseKeepAlive(){clearTimeout(kaT);kaT=setTimeout(()=>{keepOn=false;if(ka)ka.pause()},600000)}
+
+// ---- Reproducción
+// want = el usuario quiere que suene · failed = se agotaron los reintentos (el botón vuelve a ▶)
+let want=false,failed=false,tries=0,retry,stallT;
+const MAXT=5;
+const ps=v=>{if('mediaSession' in navigator)navigator.mediaSession.playbackState=v};
+function btns(){$('#play').textContent=want&&!failed?'⏸':'▶'}
+function clearTimers(){clearTimeout(retry);clearTimeout(stallT)}
+function setUrl(s,u){s.url=u;const f=favs.find(x=>x.id===s.id);if(f&&f.url!==u){f.url=u;saveFavs()}}
+// Vuelve a pedir a la API el enlace ACTUAL de la emisora (los enlaces cambian con el tiempo)
+async function fresh(s){
+  try{const r=await api('/json/stations/byuuid/'+encodeURIComponent(s.id));const u=r[0]&&(r[0].url_resolved||r[0].url);if(u)setUrl(s,u)}catch(e){}
+}
+// Si en 15 s el audio no está listo, se considera caído
+function watch(){
+  if(!want||failed)return;
+  clearTimeout(stallT);
+  stallT=setTimeout(()=>{if(want&&!failed&&a.readyState<3)reco()},15000);
+}
+function go(){
+  if(!cur)return;
+  a.src=cur.url;watch();
+  a.play().catch(e=>{
+    if(e&&e.name==='AbortError')return;                 // cambio de emisora a mitad de carga: no es un fallo
+    if(e&&e.name==='NotAllowedError')fail('Pulsa ▶ para reproducir');
+  });
+}
+function fail(msg){clearTimers();failed=true;$('#sub').textContent=msg;ps('paused');btns()}
+function reco(){
+  if(!want||failed)return;
+  clearTimers();
+  if(tries>=MAXT){fail('Emisora no disponible · pulsa ▶ para reintentar');return}
+  tries++;$('#sub').textContent='Reconectando… ('+tries+'/'+MAXT+')';
+  const s=cur;
+  retry=setTimeout(async()=>{
+    if(!want||failed||cur!==s)return;
+    if(tries>=2)await fresh(s);                         // desde el 2.º intento, pide el enlace nuevo a la API
+    if(!want||failed||cur!==s)return;
+    go();
+  },tries===1?1000:3000);
+}
 function play(s){
-  cur=s;s.ai=0;a.src=s.url;$('#nm').textContent=s.name;$('#sub').textContent='Conectando…';
-  $('#play').disabled=false;want=true;tries=0;keepAlive();
-  a.play().catch(()=>{$('#sub').textContent='No se pudo reproducir'});
-  api('/json/url/'+s.id).catch(()=>{});
+  cur=s;want=true;failed=false;tries=0;clearTimers();
+  $('#nm').textContent=s.name;$('#sub').textContent='Conectando…';$('#play').disabled=false;
+  keepAlive();btns();go();
+  api('/json/url/'+encodeURIComponent(s.id)).catch(()=>{});   // cuenta el clic en radio-browser
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:s.info||'Radio',artwork:s.img?[{src:s.img}]:[]});
   }
 }
-function resume(){if(!cur)return;want=true;keepAlive();a.src=cur.url;ps('playing');a.play().catch(()=>{})}
-function stop(){want=false;clearTimeout(retry);a.pause()}
-function step(d){const l=favs.length>1?favs:shown;if(!l.length)return;const i=l.findIndex(x=>x.id===(cur&&cur.id));play(l[(i+d+l.length)%l.length])}
+function resume(){
+  if(!cur)return;
+  want=true;failed=false;tries=0;clearTimers();
+  $('#sub').textContent='Conectando…';keepAlive();ps('playing');btns();go();
+}
+function stop(){
+  want=false;failed=false;clearTimers();
+  a.pause();a.removeAttribute('src');a.load();          // corta la descarga: al volver a encender se reconecta al directo
+  releaseKeepAlive();ps('paused');btns();
+  $('#sub').textContent='Pausado';
+}
+function step(d){
+  const l=favs.length>1?favs:shown;if(!l.length)return;
+  const i=l.findIndex(x=>cur&&x.id===cur.id);
+  play(l[i<0?(d>0?0:l.length-1):(i+d+l.length)%l.length]);
+}
 function setupMedia(){
   if(!('mediaSession' in navigator))return;
   const h=(n,f)=>{try{navigator.mediaSession.setActionHandler(n,f)}catch(e){}};
-  h('play',resume);h('pause',()=>a.paused?resume():stop());h('stop',stop);
+  h('play',resume);h('pause',()=>want&&!failed?stop():resume());h('stop',stop);
   h('previoustrack',()=>step(-1));h('nexttrack',()=>step(1));
 }
-const ps=v=>{if('mediaSession' in navigator)navigator.mediaSession.playbackState=v};
 setupMedia();
-a.onplaying=()=>{ps('playing');tries=0;btns();$('#sub').textContent='En directo'};
-a.onpause=()=>{ps('paused');btns()};
-a.onwaiting=()=>{$('#sub').textContent='Cargando…'};
-const reco=()=>{if(want&&tries++<5){$('#sub').textContent='Reconectando…';clearTimeout(retry);retry=setTimeout(resume,3000)}else{$('#sub').textContent='Emisora no disponible'}btns()};
-a.onerror=()=>{if(!alt())reco()};a.onstalled=reco;a.onended=reco;
-$('#play').onclick=()=>{if(!cur)return;if(a.paused)resume();else stop()};
+a.onplaying=()=>{clearTimers();failed=false;tries=0;ps('playing');btns();$('#sub').textContent='En directo'};
+a.onpause=()=>{if(!want)ps('paused')};
+a.onwaiting=()=>{if(want&&!failed)$('#sub').textContent='Cargando…';watch()};
+a.onstalled=watch;
+a.onerror=()=>{if(want&&a.getAttribute('src'))reco()};
+a.onended=()=>{if(want)reco()};
+// Al volver la conexión, reconecta sola si la radio debía estar sonando
+addEventListener('online',()=>{if(want&&(failed||a.readyState<3))resume()});
+$('#play').onclick=()=>{if(!cur)return;if(want&&!failed)stop();else resume()};
 $('#q').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{tab=1;setTab();load()},400)};
 $('#c').onchange=()=>{tab=1;setTab();load()};
 function setTab(){$('#t1').className=tab===1?'on':'';$('#t2').className=tab===2?'on':''}
 $('#t1').onclick=()=>{tab=1;setTab();load()};
 $('#t2').onclick=()=>{tab=2;setTab();load()};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-initFija();load();
+load();
 </script></body></html>
