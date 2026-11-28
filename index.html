@@ -116,7 +116,7 @@ function step(d){const l=favs.length>1?favs:shown;if(!l.length)return;const i=l.
 function setupMedia(){
   if(!('mediaSession' in navigator))return;
   const h=(n,f)=>{try{navigator.mediaSession.setActionHandler(n,f)}catch(e){}};
-  h('play',resume);h('pause',stop);h('stop',stop);
+  h('play',resume);h('pause',()=>a.paused?resume():stop());h('stop',stop);
   h('previoustrack',()=>step(-1));h('nexttrack',()=>step(1));
 }
 const ps=v=>{if('mediaSession' in navigator)navigator.mediaSession.playbackState=v};
