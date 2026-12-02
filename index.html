@@ -34,6 +34,7 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--orange)}
 </style></head><body>
 <header><h1>RADIO</h1><p>EMISORAS EN DIRECTO · v<span id="ver"></span></p></header>
 <main>
+<div id="dbg" style="white-space:pre;font:11px monospace;color:#9ca3af;padding:0 4px 6px"></div>
 <div id="upd" hidden><span id="updt">Hay una versión nueva</span><button id="updb">Actualizar</button></div>
 <div class="ctl">
 <input id="q" type="search" placeholder="Buscar emisora…">
@@ -46,6 +47,8 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--orange)}
 <audio id="a" preload="none"></audio>
 <script>
 const $=s=>document.querySelector(s),a=$('#a');
+const dbgL=[];function dbg(t){dbgL.unshift(new Date().toTimeString().slice(0,8)+' '+t);dbgL.length=Math.min(dbgL.length,8);$('#dbg').textContent=dbgL.join('\n')}   // DEPURACIÓN TEMPORAL
+['play','pause','playing','emptied','error'].forEach(e=>a.addEventListener(e,()=>dbg('audio:'+e+' want='+want)));
 const SERVERS=['https://de1.api.radio-browser.info','https://de2.api.radio-browser.info','https://fi1.api.radio-browser.info','https://at1.api.radio-browser.info','https://nl1.api.radio-browser.info'];
 let favs=[],shown=[],cur=null,tab=1,timer,seq=0;
 try{favs=JSON.parse(localStorage.getItem('favs')||'[]')}catch(e){}
@@ -89,7 +92,7 @@ async function load(){
   try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(conTJ(q,r.map(norm).filter(s=>s.url)))}
   catch(e){if(my!==seq)return;render(conTJ(q,[]));$('#msg').textContent='No se pudo cargar el resto. Revisa la conexión.'}
 }
-const VERSION='1.6';$('#ver').textContent=VERSION;
+const VERSION='1.6.1';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
@@ -176,7 +179,7 @@ function step(d){
 }
 function setupMedia(){
   if(!('mediaSession' in navigator))return;
-  const h=(n,f)=>{try{navigator.mediaSession.setActionHandler(n,f)}catch(e){}};
+  const h=(n,f)=>{try{navigator.mediaSession.setActionHandler(n,()=>{dbg('BOTON:'+n+' want='+want);f()})}catch(e){}};
   h('play',resume);h('pause',()=>want&&!failed?stop():resume());h('stop',stop);
   h('previoustrack',()=>step(-1));h('nexttrack',()=>step(1));
 }
