@@ -89,24 +89,23 @@ async function load(){
   try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(conTJ(q,r.map(norm).filter(s=>s.url)))}
   catch(e){if(my!==seq)return;render(conTJ(q,[]));$('#msg').textContent='No se pudo cargar el resto. Revisa la conexión.'}
 }
-const VERSION='1.5';$('#ver').textContent=VERSION;
+const VERSION='1.6';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
 
-// ---- Audio de fondo mudo en bucle: mantiene viva la sesión multimedia de Android para que los auriculares sigan controlando la app.
-// Se apaga solo 10 min después de parar la radio, para no gastar batería ni retener el foco de audio de otras apps.
-let ka,keepOn=false,kaT;
-function keepAlive(){
-  keepOn=true;clearTimeout(kaT);
-  if(!ka){
-    const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+// ---- Silencio largo en el MISMO reproductor al parar: así Android mantiene la sesión multimedia y los auriculares siguen controlando la app.
+// Se apaga solo a los 30 min de estar parada, para no gastar batería ni retener el foco de audio.
+let silURL,silT;
+function silence(){
+  if(!silURL){
+    const n=80000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
     w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
-    ka=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));ka.loop=true;ka.onpause=()=>{if(keepOn)setTimeout(()=>{if(keepOn&&ka.paused)ka.play().catch(()=>{})},500)};
+    silURL=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
   }
-  if(ka.paused)ka.play().catch(()=>{});
+  a.loop=true;a.src=silURL;a.play().catch(()=>{});
+  clearTimeout(silT);silT=setTimeout(()=>{if(!want){a.pause();a.removeAttribute('src');a.load()}},1800000);
 }
-function releaseKeepAlive(){clearTimeout(kaT);kaT=setTimeout(()=>{keepOn=false;if(ka)ka.pause()},600000)}
 
 // ---- Reproducción
 // want = el usuario quiere que suene · failed = se agotaron los reintentos (el botón vuelve a ▶)
@@ -128,7 +127,7 @@ function watch(){
 }
 function go(){
   if(!cur)return;
-  a.src=cur.urls?cur.urls[cur.ui||0]:cur.url;watch();
+  clearTimeout(silT);a.loop=false;a.src=cur.urls?cur.urls[cur.ui||0]:cur.url;watch();
   a.play().catch(e=>{
     if(e&&e.name==='AbortError')return;                 // cambio de emisora a mitad de carga: no es un fallo
     if(e&&e.name==='NotAllowedError')fail('Pulsa ▶ para reproducir');
@@ -153,7 +152,7 @@ function reco(){
 function play(s){
   cur=s;s.ui=0;want=true;failed=false;tries=0;clearTimers();
   $('#nm').textContent=s.name;$('#sub').textContent='Conectando…';$('#play').disabled=false;
-  keepAlive();btns();go();
+  btns();go();
   if(!s.urls)api('/json/url/'+encodeURIComponent(s.id)).catch(()=>{});   // cuenta el clic en radio-browser
   if('mediaSession' in navigator){
     navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:s.info||'Radio',artwork:s.img?[{src:s.img}]:[]});
@@ -162,12 +161,12 @@ function play(s){
 function resume(){
   if(!cur)return;
   cur.ui=0;want=true;failed=false;tries=0;clearTimers();
-  $('#sub').textContent='Conectando…';keepAlive();ps('playing');btns();go();
+  $('#sub').textContent='Conectando…';ps('playing');btns();go();
 }
 function stop(){
   want=false;failed=false;clearTimers();
-  a.pause();a.removeAttribute('src');a.load();          // corta la descarga: al volver a encender se reconecta al directo
-  releaseKeepAlive();ps('paused');btns();
+  silence();                                            // corta el directo y deja silencio en bucle: al volver a encender se reconecta
+  ps('paused');btns();
   $('#sub').textContent='Pausado';
 }
 function step(d){
@@ -182,7 +181,7 @@ function setupMedia(){
   h('previoustrack',()=>step(-1));h('nexttrack',()=>step(1));
 }
 setupMedia();
-a.onplaying=()=>{clearTimers();failed=false;tries=0;ps('playing');btns();$('#sub').textContent=cur&&cur.urls&&cur.ui===cur.urls.length-1?'COPE nacional (sin señal propia)':'En directo'};
+a.onplaying=()=>{if(!want)return;clearTimers();failed=false;tries=0;ps('playing');btns();$('#sub').textContent=cur&&cur.urls&&cur.ui===cur.urls.length-1?'COPE nacional (sin señal propia)':'En directo'};
 a.onpause=()=>{if(!want)ps('paused')};
 a.onwaiting=()=>{if(want&&!failed)$('#sub').textContent='Cargando…';watch()};
 a.onstalled=watch;
