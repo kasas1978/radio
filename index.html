@@ -89,21 +89,21 @@ async function load(){
   try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(conTJ(q,r.map(norm).filter(s=>s.url)))}
   catch(e){if(my!==seq)return;render(conTJ(q,[]));$('#msg').textContent='No se pudo cargar el resto. Revisa la conexión.'}
 }
-const VERSION='1.7';$('#ver').textContent=VERSION;
+const VERSION='1.8';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
 
 // ---- Silencio largo en el MISMO reproductor al parar: así Android mantiene la sesión multimedia y los auriculares siguen controlando la app.
 // Se apaga solo a los 30 min de estar parada, para no gastar batería ni retener el foco de audio.
-let silURL,silT;
+let silURL,silT,hold=false,holdT;
 function silence(){
   if(!silURL){
     const n=80000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
     w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
     silURL=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
   }
-  a.loop=true;a.src=silURL;a.play().catch(()=>{});
+  a.volume=1;a.loop=true;a.src=silURL;a.play().catch(()=>{});
   clearTimeout(silT);silT=setTimeout(()=>{if(!want){a.pause();a.removeAttribute('src');a.load()}},1800000);
 }
 
@@ -127,7 +127,7 @@ function watch(){
 }
 function go(){
   if(!cur)return;
-  clearTimeout(silT);a.loop=false;a.src=cur.urls?cur.urls[cur.ui||0]:cur.url;watch();
+  clearTimeout(silT);clearTimeout(holdT);hold=false;a.volume=1;a.loop=false;a.src=cur.urls?cur.urls[cur.ui||0]:cur.url;watch();
   a.play().catch(e=>{
     if(e&&e.name==='AbortError')return;                 // cambio de emisora a mitad de carga: no es un fallo
     if(e&&e.name==='NotAllowedError')fail('Pulsa ▶ para reproducir');
@@ -160,12 +160,16 @@ function play(s){
 }
 function resume(){
   if(!cur)return;
+  if(hold&&!a.paused&&a.readyState>=3&&!a.loop){hold=false;clearTimeout(holdT);a.volume=1;want=true;failed=false;tries=0;$('#sub').textContent='En directo';ps('playing');btns();return}   // vuelve al instante
   cur.ui=0;want=true;failed=false;tries=0;clearTimers();
   $('#sub').textContent='Conectando…';ps('playing');btns();go();
 }
 function stop(){
   want=false;failed=false;clearTimers();
-  silence();                                            // corta el directo y deja silencio en bucle: al volver a encender se reconecta
+  clearTimeout(holdT);
+  // Si el directo suena bien, se queda conectado casi sin volumen 3 min: al reanudar suena al instante. Pasado ese tiempo (o si no estaba sonando) se corta y queda silencio en bucle.
+  if(cur&&!a.paused&&a.readyState>=3&&!a.loop){hold=true;a.volume=.003;holdT=setTimeout(()=>{if(!want){hold=false;a.volume=1;silence()}},180000)}
+  else silence();
   ps('paused');btns();
   $('#sub').textContent='Pausado';
 }
