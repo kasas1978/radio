@@ -41,7 +41,7 @@ input:focus,select:focus{box-shadow:0 0 0 2px var(--orange)}
 <div class="tabs"><button id="t1" class="on">Buscar</button><button id="t2">Favoritas</button></div>
 </div>
 <div id="list"></div><div id="msg"></div>
-</main>
+</main><span class="yj" aria-hidden="true" style="display:block;text-align:center;font-size:9px;opacity:.25;letter-spacing:.06em;margin:2px 0 8px;user-select:none">yorch</span>
 <div id="bar"><div class="t"><b id="nm">Elige una emisora</b><small id="sub"></small></div><button class="pb" id="play" disabled>▶</button></div>
 <audio id="a" preload="none"></audio>
 <script>
@@ -89,7 +89,7 @@ async function load(){
   try{const r=await api('/json/stations/search?'+p);if(my!==seq)return;render(conTJ(q,r.map(norm).filter(s=>s.url)))}
   catch(e){if(my!==seq)return;render(conTJ(q,[]));$('#msg').textContent='No se pudo cargar el resto. Revisa la conexión.'}
 }
-const VERSION='1.8.3';$('#ver').textContent=VERSION;
+const VERSION='1.8.4';$('#ver').textContent=VERSION;
 async function chk(){try{const m=(await(await fetch('index.html?_='+Date.now(),{cache:'no-store'})).text()).match(/const VERSION='([^']+)'/);if(m&&m[1]!==VERSION){$('#updt').textContent='Versión '+m[1]+' disponible';$('#upd').hidden=false}}catch(e){}}
 $('#updb').onclick=async()=>{try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());await Promise.all((await caches.keys()).map(k=>caches.delete(k)))}catch(e){}location.reload()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)chk()});['focus','pageshow'].forEach(e=>addEventListener(e,chk));setInterval(chk,300000);chk();
